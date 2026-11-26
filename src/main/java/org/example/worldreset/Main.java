@@ -1714,8 +1714,8 @@ public class Main extends JavaPlugin implements Listener {
         injectDatapacksToWorld(gameWorldName);
 
         World normal = Bukkit.createWorld(new WorldCreator(gameWorldName).environment(World.Environment.NORMAL).seed(seed));
-        World nether = Bukkit.createWorld(new WorldCreator(gameWorldName + "_nether").environment(World.Environment.NETHER).seed(seed));
-        World end = Bukkit.createWorld(new WorldCreator(gameWorldName + "_the_end").environment(World.Environment.THE_END).seed(seed));
+        World nether = safeCreateDimensionWorld(new WorldCreator(gameWorldName + "_nether").environment(World.Environment.NETHER).seed(seed), "Nether");
+        World end = safeCreateDimensionWorld(new WorldCreator(gameWorldName + "_the_end").environment(World.Environment.THE_END).seed(seed), "The End");
         applyLocatorBarGamerule();
         applySavedGameRules(normal);
         applySavedGameRules(nether);
@@ -2800,10 +2800,31 @@ public class Main extends JavaPlugin implements Listener {
         if (s != null) list.add(s);
     }
 
+    private World safeCreateDimensionWorld(WorldCreator creator, String dimensionLabel) {
+        try {
+            return Bukkit.createWorld(creator);
+        } catch (IllegalStateException e) {
+            if (e.getMessage() != null && e.getMessage().contains("Missing configured level stem")) {
+                String mainWorld = Bukkit.getWorlds().isEmpty() ? "world" : Bukkit.getWorlds().getFirst().getName();
+                getLogger().warning("Could not load " + dimensionLabel + " world '" + creator.name()
+                        + "' because the main world ('" + mainWorld + "') is missing its dimension definition (" + e.getMessage() + ").");
+                getLogger().warning("WorldReset will continue without " + dimensionLabel
+                        + ". To restore it, back up and remove '" + mainWorld
+                        + "/dimensions/minecraft/overworld/data/minecraft/world_gen_settings.dat' and restart the server.");
+                return null;
+            }
+            getLogger().severe("Failed to load " + dimensionLabel + " world '" + creator.name() + "': " + e.getMessage());
+            return null;
+        } catch (Exception e) {
+            getLogger().severe("Failed to load " + dimensionLabel + " world '" + creator.name() + "': " + e.getMessage());
+            return null;
+        }
+    }
+
     private void loadGameWorlds() {
         World normal = new WorldCreator(gameWorldName).environment(World.Environment.NORMAL).createWorld();
-        World nether = new WorldCreator(gameWorldName + "_nether").environment(World.Environment.NETHER).createWorld();
-        World end = new WorldCreator(gameWorldName + "_the_end").environment(World.Environment.THE_END).createWorld();
+        World nether = safeCreateDimensionWorld(new WorldCreator(gameWorldName + "_nether").environment(World.Environment.NETHER), "Nether");
+        World end = safeCreateDimensionWorld(new WorldCreator(gameWorldName + "_the_end").environment(World.Environment.THE_END), "The End");
         applyLocatorBarGamerule();
         applySavedGameRules(normal);
         applySavedGameRules(nether);
