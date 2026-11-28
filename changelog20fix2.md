@@ -1,7 +1,7 @@
 # Changelog - WorldReset v2.0fix2
 
 ### ❤️ Special Thanks
-* A huge thank you to **Windriderr** from our Discord community for reporting the issue and sharing server logs!
+* A huge thank you to **Windriderr** from our [Discord](https://discord.gg/A7WVnYj3BP) for reporting the issue and sharing server logs!
 
 ---
 
