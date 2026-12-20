@@ -5451,7 +5451,7 @@ public class Main extends JavaPlugin implements Listener {
                     return true;
                 }
                 case "silentall", "silentALL" -> {
-                    if (hasPerm(sender, "worldreset.silent.all") && hasPerm(sender, "worldreset.silent")) return noPerm(sender, "worldreset.silent.all");
+                    if (hasPerm(sender, "worldreset.silent.all")) return noPerm(sender, "worldreset.silent.all");
                     boolean currentGlobalSilent = !getConfig().getBoolean("broadcast-messages", true);
                     if (args.length < 2) {
                         boolean newGlobalSilent = !currentGlobalSilent;
@@ -5686,7 +5686,7 @@ public class Main extends JavaPlugin implements Listener {
                     return true;
                 }
                 case "languageall", "languageALL", "langall" -> {
-                    if (hasPerm(sender, "worldreset.language.all") && hasPerm(sender, "worldreset.language")) return noPerm(sender, "worldreset.language.all");
+                    if (hasPerm(sender, "worldreset.language.all")) return noPerm(sender, "worldreset.language.all");
                     String current = getConfig().getString("language", "en");
                     if (args.length < 2) {
                         String target = getNextLanguage(current);
