@@ -6920,6 +6920,11 @@ public class Main extends JavaPlugin implements Listener {
                     : (isDe
                     ? "§e/wr datapacks §6<§eenable§6|§edisable§6> §8- §7Datapack-Einfügung umschalten\n§e/wr datapacks folder §6[§ePfad§6] §8- §7Ordner anzeigen/ändern\n§e/wr datapacks status §8- §7Datapack-Info anzeigen\n§e/wr datapacks list §8- §7Liste der erkannten Datapacks"
                     : "§e/wr datapacks §6<§eenable§6|§edisable§6> §8- §7Toggle datapack injection\n§e/wr datapacks folder §6[§epath§6] §8- §7View/set folder\n§e/wr datapacks status §8- §7Show datapack info\n§e/wr datapacks list §8- §7List detected datapacks");
+            case "damage", "damageindicator" -> isPl
+                    ? "§e/wr damage §6<§eenable§6|§edisable§6> §8- §7Przełącz wskaźnik obrażeń na Action Bar\n§e/wr damage duration §6<§esekundy§6> §8- §7Ustaw czas wyświetlania (1-60s)\n§e/wr damage status §8- §7Pokaż status wskaźnika obrażeń"
+                    : (isDe
+                    ? "§e/wr damage §6<§eenable§6|§edisable§6> §8- §7Schadensanzeige in der Action Bar umschalten\n§e/wr damage duration §6<§eSekunden§6> §8- §7Anzeigedauer festlegen (1-60s)\n§e/wr damage status §8- §7Status der Schadensanzeige anzeigen"
+                    : "§e/wr damage §6<§eenable§6|§edisable§6> §8- §7Toggle Action Bar damage indicator\n§e/wr damage duration §6<§eseconds§6> §8- §7Set display duration (1-60s)\n§e/wr damage status §8- §7Show damage indicator status");
             case "compass" -> isPl
                     ? "§e/wr compass §6<§eenable§6|§edisable§6> §8- §7Przełącz Locator Bar"
                     : (isDe
