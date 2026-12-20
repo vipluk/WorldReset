@@ -3852,20 +3852,22 @@ public class Main extends JavaPlugin implements Listener {
         }
     }
 
-    private void copyDatapackEntry(File source, File destination) throws IOException {
+    private boolean copyDatapackEntry(File source, File destination) throws IOException {
         if (source.isDirectory()) {
             if (destination.exists()) {
                 deleteDirectoryRecursive(destination);
             }
             copyDirectory(source.toPath(), destination.toPath());
+            return true;
         } else {
             if (destination.exists() && destination.isFile()
                     && destination.length() == source.length()
                     && destination.lastModified() == source.lastModified()) {
-                return;
+                return false;
             }
             Files.copy(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
             destination.setLastModified(source.lastModified());
+            return true;
         }
     }
 
@@ -3885,10 +3887,14 @@ public class Main extends JavaPlugin implements Listener {
             if (mgr != null) {
                 mgr.getClass().getMethod("refreshPacks").invoke(mgr);
             }
-        } catch (Throwable ignored) {}
+        } catch (NoSuchMethodException ignored) {
+            // Non-Paper server without DatapackManager API
+        } catch (Throwable e) {
+            getLogger().warning("Failed to refresh Paper datapack manager: " + e.getMessage());
+        }
     }
 
-    private void setDatapackEnabledInEngine(String packFileName, boolean enabled) {
+    private Boolean isDatapackEnabledInEngine(String packFileName) {
         String packId = "file/" + packFileName;
         try {
             Object mgr = Bukkit.class.getMethod("getDatapackManager").invoke(null);
@@ -3897,16 +3903,53 @@ public class Main extends JavaPlugin implements Listener {
                 for (Object pack : packs) {
                     String name = (String) pack.getClass().getMethod("getName").invoke(pack);
                     if (packId.equals(name)) {
+                        return (Boolean) pack.getClass().getMethod("isEnabled").invoke(pack);
+                    }
+                }
+                return false;
+            }
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        } catch (Throwable e) {
+            getLogger().warning("Failed to check datapack state for '" + packId + "': " + e.getMessage());
+        }
+        return null;
+    }
+
+    private boolean setDatapackEnabledInEngine(String packFileName, boolean enabled) {
+        String packId = "file/" + packFileName;
+        try {
+            Object mgr = Bukkit.class.getMethod("getDatapackManager").invoke(null);
+            if (mgr != null) {
+                Collection<?> packs = (Collection<?>) mgr.getClass().getMethod("getPacks").invoke(mgr);
+                for (Object pack : packs) {
+                    String name = (String) pack.getClass().getMethod("getName").invoke(pack);
+                    if (packId.equals(name)) {
+                        boolean currentlyEnabled = (Boolean) pack.getClass().getMethod("isEnabled").invoke(pack);
+                        if (currentlyEnabled == enabled) {
+                            return false;
+                        }
                         pack.getClass().getMethod("setEnabled", boolean.class).invoke(pack, enabled);
-                        return;
+                        return true;
                     }
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (NoSuchMethodException ignored) {
+            // Fall back to console command on non-Paper servers
+        } catch (Throwable e) {
+            getLogger().warning("DatapackManager failed for '" + packId + "' (enabled=" + enabled + "): " + e.getMessage());
+        }
         try {
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+            boolean dispatched = Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
                     "datapack " + (enabled ? "enable" : "disable") + " \"" + packId + "\"");
-        } catch (Exception ignored) {}
+            if (!dispatched) {
+                getLogger().warning("Failed to dispatch datapack command for '" + packId + "'.");
+            }
+            return dispatched;
+        } catch (Exception e) {
+            getLogger().warning("Error dispatching datapack command for '" + packId + "': " + e.getMessage());
+            return false;
+        }
     }
 
     private int injectDatapacksToWorld(String targetWorldName) {
@@ -3917,14 +3960,23 @@ public class Main extends JavaPlugin implements Listener {
         List<File> datapacks = isEnabled ? getAvailableDatapacks() : Collections.emptyList();
 
         if (!isEnabled || datapacks.isEmpty()) {
+            if (isEnabled && datapacks.isEmpty()) {
+                getLogger().warning("Datapack injection is enabled, but no valid datapacks (.zip or folder with pack.mcmeta) were found in: "
+                        + getDatapacksFolder().getAbsolutePath());
+            }
             if (!previousInjected.isEmpty()) {
+                boolean cleanupChanged = false;
                 for (String oldPack : previousInjected) {
-                    setDatapackEnabledInEngine(oldPack, false);
+                    if (setDatapackEnabledInEngine(oldPack, false)) {
+                        cleanupChanged = true;
+                    }
                 }
-                try {
-                    Bukkit.reloadData();
-                } catch (Exception e) {
-                    getLogger().warning("Failed to reload datapacks during cleanup: " + e.getMessage());
+                if (cleanupChanged) {
+                    try {
+                        Bukkit.reloadData();
+                    } catch (Exception e) {
+                        getLogger().warning("Failed to reload datapacks during cleanup: " + e.getMessage());
+                    }
                 }
                 for (String oldPack : previousInjected) {
                     deleteSafely(new File(primaryDatapacks, oldPack));
@@ -3935,12 +3987,15 @@ public class Main extends JavaPlugin implements Listener {
             return 0;
         }
 
-        if (!primaryDatapacks.exists()) {
-            primaryDatapacks.mkdirs();
+        if (!primaryDatapacks.exists() && !primaryDatapacks.mkdirs()) {
+            getLogger().warning("Could not create datapacks directory: " + primaryDatapacks.getAbsolutePath());
+            return 0;
         }
 
         Set<String> currentNames = new HashSet<>();
         for (File dp : datapacks) currentNames.add(dp.getName());
+
+        boolean changed = false;
 
         List<String> removedPacks = new ArrayList<>();
         for (String oldPack : previousInjected) {
@@ -3951,37 +4006,66 @@ public class Main extends JavaPlugin implements Listener {
         if (!removedPacks.isEmpty()) {
             for (String oldPack : removedPacks) {
                 setDatapackEnabledInEngine(oldPack, false);
+                changed = true;
             }
             try {
                 Bukkit.reloadData();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                getLogger().warning("Failed to reload datapacks after removing old pack(s): " + e.getMessage());
+            }
             for (String oldPack : removedPacks) {
                 deleteSafely(new File(primaryDatapacks, oldPack));
             }
         }
 
         int copiedCount = 0;
+        int validCount = 0;
         for (File dp : datapacks) {
             try {
-                copyDatapackEntry(dp, new File(primaryDatapacks, dp.getName()));
-                copiedCount++;
+                boolean wasCopied = copyDatapackEntry(dp, new File(primaryDatapacks, dp.getName()));
+                validCount++;
+                if (wasCopied) {
+                    copiedCount++;
+                    changed = true;
+                }
             } catch (IOException e) {
-                getLogger().warning("Failed to inject datapack " + dp.getName() + ": " + e.getMessage());
+                getLogger().warning("Failed to inject datapack " + dp.getName() + " into " + primaryDatapacks.getAbsolutePath() + ": " + e.getMessage());
             }
         }
 
         saveInjectedDatapacksHistory(currentNames);
-        refreshPaperDatapacks();
+
+        boolean needsEnable = false;
         for (String name : currentNames) {
-            setDatapackEnabledInEngine(name, true);
+            Boolean enabledState = isDatapackEnabledInEngine(name);
+            if (enabledState == null || !enabledState) {
+                needsEnable = true;
+                break;
+            }
         }
-        try {
-            Bukkit.reloadData();
-        } catch (Exception e) {
-            getLogger().warning("Failed to reload datapacks: " + e.getMessage());
+
+        if (copiedCount > 0 || needsEnable) {
+            refreshPaperDatapacks();
+            for (String name : currentNames) {
+                if (setDatapackEnabledInEngine(name, true)) {
+                    changed = true;
+                }
+            }
         }
-        getLogger().info("Successfully injected " + copiedCount + " datapack(s) into " + mainWorldName + "/datapacks.");
-        return copiedCount;
+
+        if (changed) {
+            try {
+                Bukkit.reloadData();
+            } catch (Exception e) {
+                getLogger().warning("Failed to reload datapacks: " + e.getMessage());
+            }
+            getLogger().info("Successfully injected " + validCount + " datapack(s) into " + mainWorldName
+                    + "/datapacks. (Note: worldgen/biome/structure datapacks require a full server restart to take effect.)");
+        } else {
+            getLogger().info("Datapacks in " + mainWorldName + "/datapacks are already up to date and enabled ("
+                    + validCount + " pack(s)).");
+        }
+        return validCount;
     }
 
     private void initDynamicNames() {
